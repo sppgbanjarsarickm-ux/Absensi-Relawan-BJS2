@@ -42,11 +42,40 @@
         .brand-badge {
             font-size: 11px; font-weight: 800; background: white; color: #000000;
             padding: 5px 18px; border-radius: 50px; text-transform: uppercase;
-            letter-spacing: 1.5px; display: inline-block; margin-bottom: 20px;
+            letter-spacing: 1.5px; display: inline-block; margin-bottom: 14px;
+        }
+
+        .status-pills {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-bottom: 14px;
+            align-items: center;
+        }
+        #ai-info { font-size: 10px; opacity: 0.85; letter-spacing: 1px; margin: 0; }
+        #gps-badge {
+            font-size: 11px;
+            font-weight: 600;
+            padding: 5px 14px;
+            border-radius: 50px;
+            background: rgba(0, 0, 0, 0.22);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            display: inline-block;
+            transition: 0.3s;
+        }
+        #gps-badge.in-range {
+            background: rgba(0, 255, 136, 0.2);
+            border-color: #00ff88;
+            color: #d8ffec;
+        }
+        #gps-badge.out-range {
+            background: rgba(255, 193, 7, 0.22);
+            border-color: #ffd166;
+            color: #fff3cd;
         }
 
         .camera-box {
-            position: relative; width: 100%; height: 280px; border-radius: 30px;
+            position: relative; width: 100%; height: 260px; border-radius: 30px;
             border: 3px solid white; overflow: hidden; margin: 15px 0; background: #000;
         }
         #video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
@@ -60,15 +89,15 @@
 
         .face-bracket {
             position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-            width: 180px; height: 180px; border: 2px solid rgba(255,255,255,0.3);
+            width: 170px; height: 170px; border: 2px solid rgba(255,255,255,0.3);
             border-radius: 40px; transition: 0.4s;
         }
         .face-bracket.detected {
             border: 4px solid #00ff88; box-shadow: 0 0 30px rgba(0,255,136,0.5);
-            width: 200px; height: 200px;
+            width: 190px; height: 190px;
         }
 
-        .btn-group-custom { display: flex; gap: 10px; margin-bottom: 20px; }
+        .btn-group-custom { display: flex; gap: 10px; margin-bottom: 15px; }
         .btn-opt {
             flex: 1; border: 2px solid white; background: transparent; color: white;
             border-radius: 15px; padding: 10px; font-weight: 600; transition: 0.3s; font-size: 14px;
@@ -120,7 +149,10 @@
         <span class="main-title">Presensi Digital</span>
         <span class="brand-badge">SPPG BANJARSARI 02</span>
 
-        <p id="ai-info" style="font-size: 10px; opacity: 0.8; letter-spacing: 1px;">SINKRONISASI AI...</p>
+        <div class="status-pills">
+            <p id="ai-info">SINKRONISASI AI...</p>
+            <div id="gps-badge">📡 Mengunci lokasi GPS...</div>
+        </div>
 
         <input type="text" id="user-name" class="form-input" placeholder="Nama Lengkap" autocomplete="name">
 
@@ -156,16 +188,35 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/limonte-sweetalert2/7.33.1/sweetalert2.min.js"></script>
 
     <script>
-        // WAJIB DIGANTI dengan URL Deployment Web App Google Apps Script Anda
         const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz5c_jycRXQ4fd6JI5hIj1kp5dEZefrLm5q1kBq60vfz5ktcgj0ybfHfPNiXZUzLMt1cw/exec";
+
+        // Koordinat & radius kantor (harus sama dengan Code.gs)
+        const KANTOR_LAT = -7.48615;
+        const KANTOR_LNG = 108.62018;
+        const RADIUS_MAX = 30;
+        const STORAGE_NAME_KEY = "sppg_bjs2_nama_karyawan";
 
         const video = document.getElementById('video');
         const bracket = document.getElementById('bracket');
         const btn = document.getElementById('btn-capture');
         const loader = document.getElementById('loader');
         const statusText = document.getElementById('status');
+        const nameInput = document.getElementById('user-name');
+        const gpsBadge = document.getElementById('gps-badge');
+
         let type = 'MASUK';
         let isProcessing = false;
+        let latestCoords = null;
+
+        // Auto-isi nama dari localStorage
+        const savedName = localStorage.getItem(STORAGE_NAME_KEY);
+        if (savedName) {
+            nameInput.value = savedName;
+        }
+        nameInput.addEventListener('input', function() {
+            const val = this.value.trim();
+            if (val) localStorage.setItem(STORAGE_NAME_KEY, val);
+        });
 
         function setType(t) {
             type = t;
@@ -184,6 +235,52 @@
             document.getElementById('success-page').style.display = 'none';
             document.getElementById('main-card').style.display = 'block';
             setLoadingState(false, "");
+        }
+
+        function hitungJarakMeter(lat1, lon1, lat2, lon2) {
+            const R = 6371000;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) ** 2 +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function updateGpsPreview(pos) {
+            latestCoords = {
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude
+            };
+            const jarak = hitungJarakMeter(latestCoords.lat, latestCoords.lng, KANTOR_LAT, KANTOR_LNG);
+            const meter = Math.round(jarak);
+
+            gpsBadge.classList.remove('in-range', 'out-range');
+            if (jarak <= RADIUS_MAX) {
+                gpsBadge.classList.add('in-range');
+                gpsBadge.innerText = `📍 Jarak: ${meter} m (✓ Dalam Area)`;
+            } else {
+                gpsBadge.classList.add('out-range');
+                gpsBadge.innerText = `📍 Jarak: ${meter} m (✗ Luar Area ${RADIUS_MAX}m)`;
+            }
+        }
+
+        function startGpsWatcher() {
+            if (!navigator.geolocation) {
+                gpsBadge.innerText = "⚠️ GPS tidak didukung";
+                return;
+            }
+            navigator.geolocation.watchPosition(
+                updateGpsPreview,
+                err => {
+                    if (err.code === 1) {
+                        gpsBadge.innerText = "⚠️ Izin lokasi ditolak";
+                    } else {
+                        gpsBadge.innerText = "📡 Mencari sinyal GPS akurat...";
+                    }
+                },
+                { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+            );
         }
 
         async function detectLoop() {
@@ -210,6 +307,7 @@
         }
 
         async function init() {
+            startGpsWatcher();
             try {
                 await faceapi.nets.tinyFaceDetector.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models/');
                 const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
@@ -222,13 +320,67 @@
             }
         }
 
-        btn.onclick = function() {
-            if (GAS_API_URL.indexOf("GANTI_DENGAN") !== -1) {
-                return swal("Konfigurasi Belum Lengkap", "Isi GAS_API_URL di dalam index.html dengan URL Web App Google Apps Script Anda.", "warning");
-            }
+        async function kirimPresensi(lat, lng, nama) {
+            try {
+                statusText.innerText = "MENGIRIM DATA PRESENSI...";
 
-            const nama = document.getElementById('user-name').value.trim();
+                const canvas = document.createElement('canvas');
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                canvas.getContext('2d').drawImage(video, 0, 0);
+                const img = canvas.toDataURL('image/jpeg', 0.5);
+
+                const payload = {
+                    base64Data: img,
+                    fileName: nama.replace(/\s+/g, "_") + "_" + type + "_" + Date.now() + ".jpg",
+                    folderType: type,
+                    lat: lat,
+                    lng: lng,
+                    namaKaryawan: nama
+                };
+
+                const response = await fetch(GAS_API_URL, {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+
+                if (result.status !== "OK") {
+                    throw new Error(result.message || "Gagal menyimpan presensi.");
+                }
+
+                localStorage.setItem(STORAGE_NAME_KEY, nama);
+
+                document.getElementById('main-card').style.display = 'none';
+                document.getElementById('success-page').style.display = 'block';
+
+                const titleText = (type === 'MASUK') ? "Presensi Masuk Berhasil" : "Presensi Pulang Berhasil";
+                document.getElementById('success-title').innerText = titleText;
+                document.getElementById('success-msg').innerText = "Halo " + nama + ", data presensi Anda telah tercatat.";
+
+                const d = result.data || {};
+                let summaryHtml = `
+                    <div class="summary-row"><span>Waktu</span><strong>${d.waktu || '-'}</strong></div>
+                    <div class="summary-row"><span>Lokasi</span><strong>${d.statusJarak || '-'}</strong></div>
+                `;
+                if (type === 'PULANG') {
+                    summaryHtml += `<div class="summary-row"><span>Durasi Kerja</span><strong>${d.durasi || '-'}</strong></div>`;
+                }
+                document.getElementById('summary-box').innerHTML = summaryHtml;
+
+            } catch (err) {
+                setLoadingState(false, "");
+                swal("Gagal Mengirim", err.message || "Terjadi kesalahan jaringan atau server.", "error");
+            }
+        }
+
+        btn.onclick = function() {
+            const nama = nameInput.value.trim();
             if (!nama) return swal("Nama Kosong", "Isi nama Anda terlebih dahulu.", "warning");
+
+            localStorage.setItem(STORAGE_NAME_KEY, nama);
 
             if (!navigator.geolocation) {
                 return swal("Tidak Didukung", "Browser Anda tidak mendukung GPS.", "error");
@@ -236,69 +388,27 @@
 
             setLoadingState(true, "MENGAMBIL LOKASI GPS...");
 
-            navigator.geolocation.getCurrentPosition(async pos => {
-                try {
-                    statusText.innerText = "MENGIRIM DATA PRESENSI...";
-
-                    const canvas = document.createElement('canvas');
-                    canvas.width = video.videoWidth;
-                    canvas.height = video.videoHeight;
-                    canvas.getContext('2d').drawImage(video, 0, 0);
-                    const img = canvas.toDataURL('image/jpeg', 0.5);
-
-                    const payload = {
-                        base64Data: img,
-                        fileName: nama.replace(/\s+/g, "_") + "_" + type + "_" + Date.now() + ".jpg",
-                        folderType: type,
-                        lat: pos.coords.latitude,
-                        lng: pos.coords.longitude,
-                        namaKaryawan: nama
-                    };
-
-                    // Gunakan text/plain agar tidak memicu CORS preflight OPTIONS di Google Apps Script
-                    const response = await fetch(GAS_API_URL, {
-                        method: "POST",
-                        headers: { "Content-Type": "text/plain;charset=utf-8" },
-                        body: JSON.stringify(payload)
-                    });
-
-                    const result = await response.json();
-
-                    if (result.status !== "OK") {
-                        throw new Error(result.message || "Gagal menyimpan presensi.");
+            navigator.geolocation.getCurrentPosition(
+                pos => {
+                    updateGpsPreview(pos);
+                    kirimPresensi(pos.coords.latitude, pos.coords.longitude, nama);
+                },
+                err => {
+                    if (latestCoords) {
+                        kirimPresensi(latestCoords.lat, latestCoords.lng, nama);
+                        return;
                     }
-
-                    document.getElementById('main-card').style.display = 'none';
-                    document.getElementById('success-page').style.display = 'block';
-
-                    const titleText = (type === 'MASUK') ? "Presensi Masuk Berhasil" : "Presensi Pulang Berhasil";
-                    document.getElementById('success-title').innerText = titleText;
-                    document.getElementById('success-msg').innerText = "Halo " + nama + ", data presensi Anda telah tercatat.";
-
-                    const d = result.data || {};
-                    let summaryHtml = `
-                        <div class="summary-row"><span>Waktu</span><strong>${d.waktu || '-'}</strong></div>
-                        <div class="summary-row"><span>Lokasi</span><strong>${d.statusJarak || '-'}</strong></div>
-                    `;
-                    if (type === 'PULANG') {
-                        summaryHtml += `<div class="summary-row"><span>Durasi Kerja</span><strong>${d.durasi || '-'}</strong></div>`;
-                    }
-                    document.getElementById('summary-box').innerHTML = summaryHtml;
-
-                } catch (err) {
                     setLoadingState(false, "");
-                    swal("Gagal Mengirim", err.message || "Terjadi kesalahan jaringan atau server.", "error");
+                    let msg = "Harap izinkan akses lokasi (GPS) di browser Anda.";
+                    if (err.code === 3) msg = "Sinyal GPS terlalu lama merespons. Coba lagi di area terbuka.";
+                    swal("GPS Error", msg, "error");
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 5000
                 }
-            }, err => {
-                setLoadingState(false, "");
-                let msg = "Harap izinkan akses lokasi (GPS) di browser Anda.";
-                if (err.code === 3) msg = "Sinyal GPS terlalu lama merespons. Coba lagi di area terbuka.";
-                swal("GPS Error", msg, "error");
-            }, {
-                enableHighAccuracy: true,
-                timeout: 15000,
-                maximumAge: 0
-            });
+            );
         };
 
         init();
