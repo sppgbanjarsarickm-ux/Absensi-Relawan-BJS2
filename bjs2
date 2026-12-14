@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presensi Digital SPPG</title>
+    <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/4.3.1/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/limonte-sweetalert2/7.33.1/sweetalert2.min.css">
+    <link rel="stylesheet" href="https://use.fontawesome.com/releases/v5.7.2/css/all.css">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    <style>
+        :root { --accent: #00d2ff; --sky-blue: #00B4DB; --deep-blue: #0083B0; }
+        body {
+            background: linear-gradient(135deg, var(--deep-blue) 0%, var(--sky-blue) 100%);
+            font-family: 'Poppins', sans-serif;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100dvh;
+            margin: 0;
+            padding: 20px 0;
+            overflow-y: auto;
+        }
+
+        .luxury-card {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 40px;
+            padding: 30px;
+            text-align: center;
+            max-width: 400px;
+            width: 92%;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.3);
+            position: relative;
+        }
+
+        .main-title { font-weight: 700; font-size: 24px; margin-bottom: 5px; display: block; }
+        .brand-badge {
+            font-size: 11px; font-weight: 800; background: white; color: #000000;
+            padding: 5px 18px; border-radius: 50px; text-transform: uppercase;
+            letter-spacing: 1.5px; display: inline-block; margin-bottom: 20px;
+        }
+
+        .camera-box {
+            position: relative; width: 100%; height: 280px; border-radius: 30px;
+            border: 3px solid white; overflow: hidden; margin: 15px 0; background: #000;
+        }
+        #video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+
+        .scan-line {
+            position: absolute; top: 0; left: 0; width: 100%; height: 4px;
+            background: var(--accent); box-shadow: 0 0 15px var(--accent);
+            animation: scan 2s linear infinite; z-index: 10; opacity: 0.8;
+        }
+        @keyframes scan { 0% { top: 0%; } 50% { top: 100%; } 100% { top: 0%; } }
+
+        .face-bracket {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 180px; height: 180px; border: 2px solid rgba(255,255,255,0.3);
+            border-radius: 40px; transition: 0.4s;
+        }
+        .face-bracket.detected {
+            border: 4px solid #00ff88; box-shadow: 0 0 30px rgba(0,255,136,0.5);
+            width: 200px; height: 200px;
+        }
+
+        .btn-group-custom { display: flex; gap: 10px; margin-bottom: 20px; }
+        .btn-opt {
+            flex: 1; border: 2px solid white; background: transparent; color: white;
+            border-radius: 15px; padding: 10px; font-weight: 600; transition: 0.3s; font-size: 14px;
+            cursor: pointer;
+        }
+        .btn-opt.active {
+            background: white; color: var(--deep-blue);
+            transform: translateY(-2px); box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+
+        #btn-capture {
+            background: white; color: var(--deep-blue); border-radius: 20px;
+            font-weight: 700; height: 60px; border: none; width: 100%;
+            font-size: 16px; transition: 0.3s; cursor: pointer;
+        }
+        #btn-capture:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .form-input {
+            background: rgba(255,255,255,0.9); border: none; border-radius: 15px;
+            text-align: center; height: 50px; font-weight: 600; margin-bottom: 15px;
+            width: 100%; color: #333; padding: 0 15px;
+        }
+
+        #loader {
+            width: 40px; height: 40px; border: 4px solid rgba(255,255,255,0.3);
+            border-top: 4px solid white; border-radius: 50%;
+            animation: spin 0.8s linear infinite; margin: 15px auto; display: none;
+        }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+        #success-page { display: none; animation: zoomIn 0.4s ease-out; }
+        @keyframes zoomIn { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
+
+        .summary-box {
+            background: rgba(255, 255, 255, 0.12);
+            border-radius: 18px;
+            padding: 12px 15px;
+            margin-bottom: 20px;
+            font-size: 13px;
+            text-align: left;
+        }
+        .summary-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+        .summary-row:last-child { margin-bottom: 0; }
+    </style>
+</head>
+<body>
+
+    <div class="luxury-card" id="main-card">
+        <span class="main-title">Presensi Digital</span>
+        <span class="brand-badge">SPPG BANJARSARI 02</span>
+
+        <p id="ai-info" style="font-size: 10px; opacity: 0.8; letter-spacing: 1px;">SINKRONISASI AI...</p>
+
+        <input type="text" id="user-name" class="form-input" placeholder="Nama Lengkap" autocomplete="name">
+
+        <div class="btn-group-custom">
+            <button id="opt-masuk" class="btn-opt active" type="button" onclick="setType('MASUK')">ABSEN MASUK</button>
+            <button id="opt-pulang" class="btn-opt" type="button" onclick="setType('PULANG')">ABSEN PULANG</button>
+        </div>
+
+        <div class="camera-box">
+            <div class="scan-line" id="line"></div>
+            <video id="video" autoplay playsinline muted></video>
+            <div class="face-bracket" id="bracket"></div>
+        </div>
+
+        <button id="btn-capture" type="button" disabled>PINDAI WAJAH</button>
+        <div id="loader"></div>
+        <p id="status" style="font-size: 11px; margin-top: 15px; font-weight: 300;"></p>
+    </div>
+
+    <div class="luxury-card" id="success-page">
+        <div style="font-size: 70px; color: #00ff88; margin-bottom: 15px;">
+            <i class="fas fa-check-circle"></i>
+        </div>
+        <h2 id="success-title" style="font-weight: 700; font-size: 22px;"></h2>
+        <p id="success-msg" style="opacity: 0.9; margin-bottom: 15px; font-size: 14px;"></p>
+
+        <div class="summary-box" id="summary-box"></div>
+
+        <button class="btn btn-light" type="button" onclick="resetForm()" style="border-radius: 15px; width: 100%; font-weight: 700; color: var(--deep-blue); height: 50px;">SELESAI</button>
+    </div>
+
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.3.1/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/limonte-sweetalert2/7.33.1/sweetalert2.min.js"></script>
+
+    <script>
+        // WAJIB DIGANTI dengan URL Deployment Web App Google Apps Script Anda
+        const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz5c_jycRXQ4fd6JI5hIj1kp5dEZefrLm5q1kBq60vfz5ktcgj0ybfHfPNiXZUzLMt1cw/exec";
+
+        const video = document.getElementById('video');
+        const bracket = document.getElementById('bracket');
+        const btn = document.getElementById('btn-capture');
+        const loader = document.getElementById('loader');
+        const statusText = document.getElementById('status');
+        let type = 'MASUK';
+        let isProcessing = false;
+
+        function setType(t) {
+            type = t;
+            document.getElementById('opt-masuk').classList.toggle('active', t === 'MASUK');
+            document.getElementById('opt-pulang').classList.toggle('active', t === 'PULANG');
+        }
+
+        function setLoadingState(loading, message) {
+            isProcessing = loading;
+            btn.style.display = loading ? "none" : "block";
+            loader.style.display = loading ? "block" : "none";
+            statusText.innerText = message || "";
+        }
+
+        function resetForm() {
+            document.getElementById('success-page').style.display = 'none';
+            document.getElementById('main-card').style.display = 'block';
+            setLoadingState(false, "");
+        }
+
+        async function detectLoop() {
+            if (!isProcessing && video.readyState >= 2) {
+                try {
+                    const detections = await faceapi.detectAllFaces(
+                        video,
+                        new faceapi.TinyFaceDetectorOptions({ inputSize: 128 })
+                    );
+                    if (detections.length > 0) {
+                        bracket.classList.add('detected');
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="fas fa-id-card"></i> KIRIM ' + type;
+                    } else {
+                        bracket.classList.remove('detected');
+                        btn.disabled = true;
+                        btn.innerHTML = 'MENCARI WAJAH...';
+                    }
+                } catch (err) {
+                    console.error("Face detection error:", err);
+                }
+            }
+            setTimeout(detectLoop, 200);
+        }
+
+        async function init() {
+            try {
+                await faceapi.nets.tinyFaceDetector.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models/');
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+                video.srcObject = stream;
+                document.getElementById('ai-info').innerText = "✓ SENSOR SIAP";
+                detectLoop();
+            } catch (e) {
+                document.getElementById('ai-info').innerText = "KAMERA / AI ERROR";
+                swal("Akses Kamera Gagal", "Pastikan izin kamera diaktifkan dan halaman dibuka lewat HTTPS.", "error");
+            }
+        }
+
+        btn.onclick = function() {
+            if (GAS_API_URL.indexOf("GANTI_DENGAN") !== -1) {
+                return swal("Konfigurasi Belum Lengkap", "Isi GAS_API_URL di dalam index.html dengan URL Web App Google Apps Script Anda.", "warning");
+            }
+
+            const nama = document.getElementById('user-name').value.trim();
+            if (!nama) return swal("Nama Kosong", "Isi nama Anda terlebih dahulu.", "warning");
+
+            if (!navigator.geolocation) {
+                return swal("Tidak Didukung", "Browser Anda tidak mendukung GPS.", "error");
+            }
+
+            setLoadingState(true, "MENGAMBIL LOKASI GPS...");
+
+            navigator.geolocation.getCurrentPosition(async pos => {
+                try {
+                    statusText.innerText = "MENGIRIM DATA PRESENSI...";
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    canvas.getContext('2d').drawImage(video, 0, 0);
+                    const img = canvas.toDataURL('image/jpeg', 0.5);
+
+                    const payload = {
+                        base64Data: img,
+                        fileName: nama.replace(/\s+/g, "_") + "_" + type + "_" + Date.now() + ".jpg",
+                        folderType: type,
+                        lat: pos.coords.latitude,
+                        lng: pos.coords.longitude,
+                        namaKaryawan: nama
+                    };
+
+                    // Gunakan text/plain agar tidak memicu CORS preflight OPTIONS di Google Apps Script
+                    const response = await fetch(GAS_API_URL, {
+                        method: "POST",
+                        headers: { "Content-Type": "text/plain;charset=utf-8" },
+                        body: JSON.stringify(payload)
+                    });
+
+                    const result = await response.json();
+
+                    if (result.status !== "OK") {
+                        throw new Error(result.message || "Gagal menyimpan presensi.");
+                    }
+
+                    document.getElementById('main-card').style.display = 'none';
+                    document.getElementById('success-page').style.display = 'block';
+
+                    const titleText = (type === 'MASUK') ? "Presensi Masuk Berhasil" : "Presensi Pulang Berhasil";
+                    document.getElementById('success-title').innerText = titleText;
+                    document.getElementById('success-msg').innerText = "Halo " + nama + ", data presensi Anda telah tercatat.";
+
+                    const d = result.data || {};
+                    let summaryHtml = `
+                        <div class="summary-row"><span>Waktu</span><strong>${d.waktu || '-'}</strong></div>
+                        <div class="summary-row"><span>Lokasi</span><strong>${d.statusJarak || '-'}</strong></div>
+                    `;
+                    if (type === 'PULANG') {
+                        summaryHtml += `<div class="summary-row"><span>Durasi Kerja</span><strong>${d.durasi || '-'}</strong></div>`;
+                    }
+                    document.getElementById('summary-box').innerHTML = summaryHtml;
+
+                } catch (err) {
+                    setLoadingState(false, "");
+                    swal("Gagal Mengirim", err.message || "Terjadi kesalahan jaringan atau server.", "error");
+                }
+            }, err => {
+                setLoadingState(false, "");
+                let msg = "Harap izinkan akses lokasi (GPS) di browser Anda.";
+                if (err.code === 3) msg = "Sinyal GPS terlalu lama merespons. Coba lagi di area terbuka.";
+                swal("GPS Error", msg, "error");
+            }, {
+                enableHighAccuracy: true,
+                timeout: 15000,
+                maximumAge: 0
+            });
+        };
+
+        init();
+    </script>
+</body>
+</html>
