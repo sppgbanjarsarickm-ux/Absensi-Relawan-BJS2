@@ -120,9 +120,13 @@
         #btn-capture {
             background: white; color: var(--deep-blue); border-radius: 20px;
             font-weight: 700; height: 60px; border: none; width: 100%;
-            font-size: 16px; transition: 0.3s; cursor: pointer;
+            font-size: 15px; transition: 0.3s; cursor: pointer;
         }
-        #btn-capture:disabled { opacity: 0.4; cursor: not-allowed; }
+        #btn-capture:disabled { opacity: 0.55; cursor: not-allowed; }
+        #btn-capture.countdown {
+            background: #00ff88;
+            color: #003b22;
+        }
 
         .form-input {
             background: rgba(255,255,255,0.92); border: none; border-radius: 15px;
@@ -180,7 +184,7 @@
             <div class="face-bracket" id="bracket"></div>
         </div>
 
-        <button id="btn-capture" type="button" disabled>PINDAI WAJAH</button>
+        <button id="btn-capture" type="button" disabled>ARAHKAN WAJAH KE KAMERA</button>
         <div id="loader"></div>
         <p id="status" style="font-size: 11px; margin-top: 15px; font-weight: 300;"></p>
     </div>
@@ -207,6 +211,7 @@
         const KANTOR_LNG = 108.62018;
         const RADIUS_MAX = 30;
         const STORAGE_NAME_KEY = "sppg_bjs2_nama_karyawan";
+        const AUTO_SUBMIT_DELAY_MS = 2000;
 
         const video = document.getElementById('video');
         const bracket = document.getElementById('bracket');
@@ -225,6 +230,13 @@
         let relawanMap = {};
         let currentStream = null;
         let aiReady = false;
+        let faceDetectedAt = null;
+        let pauseAutoUntilFaceReset = false;
+
+        function resetAutoTimer() {
+            faceDetectedAt = null;
+            btn.classList.remove('countdown');
+        }
 
         function stopCamera() {
             if (currentStream) {
@@ -233,6 +245,7 @@
             }
             video.srcObject = null;
             bracket.classList.remove('detected');
+            resetAutoTimer();
         }
 
         async function startCamera() {
@@ -246,14 +259,13 @@
                 currentStream = stream;
                 video.srcObject = stream;
                 if (aiReady) {
-                    document.getElementById('ai-info').innerText = "✓ SENSOR SIAP";
+                    document.getElementById('ai-info').innerText = "✓ SENSOR SIAP (AUTO 2 DETIK)";
                 }
             } catch (e) {
                 document.getElementById('ai-info').innerText = "KAMERA SEDANG DIPAKAI / DITOLAK";
             }
         }
 
-        // Lepas kamera otomatis saat pindah tab/browser lain atau halaman ditutup
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 stopCamera();
@@ -281,6 +293,8 @@
             const val = this.value;
             if (val) localStorage.setItem(STORAGE_NAME_KEY, val);
             updateDivisiBadge();
+            pauseAutoUntilFaceReset = false;
+            resetAutoTimer();
         });
 
         async function loadDaftarRelawan() {
@@ -316,6 +330,8 @@
             type = t;
             document.getElementById('opt-masuk').classList.toggle('active', t === 'MASUK');
             document.getElementById('opt-pulang').classList.toggle('active', t === 'PULANG');
+            pauseAutoUntilFaceReset = false;
+            resetAutoTimer();
         }
 
         function setLoadingState(loading, message) {
@@ -328,6 +344,8 @@
         function resetForm() {
             successPage.style.display = 'none';
             mainCard.style.display = 'block';
+            pauseAutoUntilFaceReset = false;
+            resetAutoTimer();
             setLoadingState(false, "");
             startCamera();
         }
@@ -379,18 +397,47 @@
         }
 
         async function detectLoop() {
-            if (aiReady && currentStream && !document.hidden && !isProcessing && video.readyState >= 2) {
+            const swalOpen = document.body.classList.contains('swal2-shown');
+
+            if (aiReady && currentStream && !document.hidden && !isProcessing && !swalOpen && mainCard.style.display !== 'none' && video.readyState >= 2) {
                 try {
                     const detections = await faceapi.detectAllFaces(
                         video,
                         new faceapi.TinyFaceDetectorOptions({ inputSize: 128 })
                     );
+
                     if (detections.length > 0) {
                         bracket.classList.add('detected');
-                        btn.disabled = false;
-                        btn.innerHTML = '<i class="fas fa-id-card"></i> KIRIM ' + type;
+                        const nama = nameSelect.value.trim();
+
+                        if (!nama) {
+                            resetAutoTimer();
+                            btn.disabled = true;
+                            btn.innerHTML = 'PILIH NAMA TERLEBIH DAHULU';
+                        } else if (pauseAutoUntilFaceReset) {
+                            btn.disabled = false;
+                            btn.classList.remove('countdown');
+                            btn.innerHTML = '<i class="fas fa-id-card"></i> KIRIM ' + type;
+                        } else {
+                            if (!faceDetectedAt) {
+                                faceDetectedAt = Date.now();
+                            }
+                            const elapsed = Date.now() - faceDetectedAt;
+                            const remainingSec = Math.ceil((AUTO_SUBMIT_DELAY_MS - elapsed) / 1000);
+
+                            if (elapsed >= AUTO_SUBMIT_DELAY_MS) {
+                                resetAutoTimer();
+                                triggerKirimPresensi();
+                            } else {
+                                btn.disabled = false;
+                                btn.classList.add('countdown');
+                                btn.innerHTML = `<i class="fas fa-camera"></i> MENGIRIM ${type} (${remainingSec}d)...`;
+                            }
+                        }
                     } else {
                         bracket.classList.remove('detected');
+                        pauseAutoUntilFaceReset = false;
+                        resetAutoTimer();
                         btn.disabled = true;
                         btn.innerHTML = 'MENCARI WAJAH...';
                     }
@@ -447,8 +494,6 @@
                 }
 
                 localStorage.setItem(STORAGE_NAME_KEY, nama);
-
-                // Matikan kamera setelah absen berhasil agar tidak mengunci kamera perangkat
                 stopCamera();
 
                 mainCard.style.display = 'none';
@@ -469,12 +514,15 @@
                 document.getElementById('summary-box').innerHTML = summaryHtml;
 
             } catch (err) {
+                pauseAutoUntilFaceReset = true;
                 setLoadingState(false, "");
                 swal("Gagal Mengirim", err.message || "Terjadi kesalahan jaringan atau server.", "error");
             }
         }
 
-        btn.onclick = function() {
+        function triggerKirimPresensi() {
+            if (isProcessing) return;
+
             const nama = nameSelect.value.trim();
             if (!nama) return swal("Nama Belum Dipilih", "Pilih nama Anda dari daftar terlebih dahulu.", "warning");
 
@@ -496,6 +544,7 @@
                         kirimPresensi(latestCoords.lat, latestCoords.lng, nama);
                         return;
                     }
+                    pauseAutoUntilFaceReset = true;
                     setLoadingState(false, "");
                     let msg = "Harap izinkan akses lokasi (GPS) di browser Anda.";
                     if (err.code === 3) msg = "Sinyal GPS terlalu lama merespons. Coba lagi di area terbuka.";
@@ -507,7 +556,9 @@
                     maximumAge: 5000
                 }
             );
-        };
+        }
+
+        btn.onclick = triggerKirimPresensi;
 
         init();
     </script>
