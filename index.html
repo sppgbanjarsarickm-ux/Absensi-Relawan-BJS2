@@ -203,7 +203,6 @@
     <script>
         const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz5c_jycRXQ4fd6JI5hIj1kp5dEZefrLm5q1kBq60vfz5ktcgj0ybfHfPNiXZUzLMt1cw/exec";
 
-        // Koordinat & radius kantor (harus sama dengan Code.gs)
         const KANTOR_LAT = -7.48615;
         const KANTOR_LNG = 108.62018;
         const RADIUS_MAX = 30;
@@ -217,11 +216,53 @@
         const nameSelect = document.getElementById('user-name');
         const divisiInfo = document.getElementById('divisi-info');
         const gpsBadge = document.getElementById('gps-badge');
+        const mainCard = document.getElementById('main-card');
+        const successPage = document.getElementById('success-page');
 
         let type = 'MASUK';
         let isProcessing = false;
         let latestCoords = null;
         let relawanMap = {};
+        let currentStream = null;
+        let aiReady = false;
+
+        function stopCamera() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+                currentStream = null;
+            }
+            video.srcObject = null;
+            bracket.classList.remove('detected');
+        }
+
+        async function startCamera() {
+            if (currentStream || document.hidden || mainCard.style.display === 'none') return;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+                if (document.hidden || mainCard.style.display === 'none') {
+                    stream.getTracks().forEach(track => track.stop());
+                    return;
+                }
+                currentStream = stream;
+                video.srcObject = stream;
+                if (aiReady) {
+                    document.getElementById('ai-info').innerText = "✓ SENSOR SIAP";
+                }
+            } catch (e) {
+                document.getElementById('ai-info').innerText = "KAMERA SEDANG DIPAKAI / DITOLAK";
+            }
+        }
+
+        // Lepas kamera otomatis saat pindah tab/browser lain atau halaman ditutup
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                stopCamera();
+            } else if (mainCard.style.display !== 'none' && !isProcessing) {
+                startCamera();
+            }
+        });
+        window.addEventListener('pagehide', stopCamera);
+        window.addEventListener('beforeunload', stopCamera);
 
         function updateDivisiBadge() {
             const nama = nameSelect.value;
@@ -261,7 +302,6 @@
                     nameSelect.appendChild(opt);
                 });
 
-                // Auto-isi pilihan terakhir dari localStorage
                 const savedName = localStorage.getItem(STORAGE_NAME_KEY);
                 if (savedName && relawanMap[savedName] !== undefined) {
                     nameSelect.value = savedName;
@@ -286,9 +326,10 @@
         }
 
         function resetForm() {
-            document.getElementById('success-page').style.display = 'none';
-            document.getElementById('main-card').style.display = 'block';
+            successPage.style.display = 'none';
+            mainCard.style.display = 'block';
             setLoadingState(false, "");
+            startCamera();
         }
 
         function hitungJarakMeter(lat1, lon1, lat2, lon2) {
@@ -338,7 +379,7 @@
         }
 
         async function detectLoop() {
-            if (!isProcessing && video.readyState >= 2) {
+            if (aiReady && currentStream && !document.hidden && !isProcessing && video.readyState >= 2) {
                 try {
                     const detections = await faceapi.detectAllFaces(
                         video,
@@ -365,9 +406,8 @@
             startGpsWatcher();
             try {
                 await faceapi.nets.tinyFaceDetector.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models/');
-                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
-                video.srcObject = stream;
-                document.getElementById('ai-info').innerText = "✓ SENSOR SIAP";
+                aiReady = true;
+                await startCamera();
                 detectLoop();
             } catch (e) {
                 document.getElementById('ai-info').innerText = "KAMERA / AI ERROR";
@@ -408,8 +448,11 @@
 
                 localStorage.setItem(STORAGE_NAME_KEY, nama);
 
-                document.getElementById('main-card').style.display = 'none';
-                document.getElementById('success-page').style.display = 'block';
+                // Matikan kamera setelah absen berhasil agar tidak mengunci kamera perangkat
+                stopCamera();
+
+                mainCard.style.display = 'none';
+                successPage.style.display = 'block';
 
                 const titleText = (type === 'MASUK') ? "Presensi Masuk Berhasil" : "Presensi Pulang Berhasil";
                 document.getElementById('success-title').innerText = titleText;
