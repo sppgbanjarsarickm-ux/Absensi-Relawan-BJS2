@@ -210,7 +210,6 @@
         const KANTOR_LAT = -7.48615;
         const KANTOR_LNG = 108.62018;
         const RADIUS_MAX = 30;
-        const STORAGE_NAME_KEY = "sppg_bjs2_nama_karyawan";
         const AUTO_SUBMIT_DELAY_MS = 2000;
 
         const video = document.getElementById('video');
@@ -290,8 +289,6 @@
         }
 
         nameSelect.addEventListener('change', function() {
-            const val = this.value;
-            if (val) localStorage.setItem(STORAGE_NAME_KEY, val);
             updateDivisiBadge();
             pauseAutoUntilFaceReset = false;
             resetAutoTimer();
@@ -315,12 +312,6 @@
                     opt.textContent = item.divisi ? `${item.nama} (${item.divisi})` : item.nama;
                     nameSelect.appendChild(opt);
                 });
-
-                const savedName = localStorage.getItem(STORAGE_NAME_KEY);
-                if (savedName && relawanMap[savedName] !== undefined) {
-                    nameSelect.value = savedName;
-                    updateDivisiBadge();
-                }
             } catch (err) {
                 nameSelect.innerHTML = '<option value="">Gagal memuat daftar relawan</option>';
             }
@@ -344,6 +335,8 @@
         function resetForm() {
             successPage.style.display = 'none';
             mainCard.style.display = 'block';
+            nameSelect.value = "";
+            updateDivisiBadge();
             pauseAutoUntilFaceReset = false;
             resetAutoTimer();
             setLoadingState(false, "");
@@ -493,7 +486,6 @@
                     throw new Error(result.message || "Gagal menyimpan presensi.");
                 }
 
-                localStorage.setItem(STORAGE_NAME_KEY, nama);
                 stopCamera();
 
                 mainCard.style.display = 'none';
@@ -525,8 +517,6 @@
 
             const nama = nameSelect.value.trim();
             if (!nama) return swal("Nama Belum Dipilih", "Pilih nama Anda dari daftar terlebih dahulu.", "warning");
-
-            localStorage.setItem(STORAGE_NAME_KEY, nama);
 
             if (!navigator.geolocation) {
                 return swal("Tidak Didukung", "Browser Anda tidak mendukung GPS.", "error");
